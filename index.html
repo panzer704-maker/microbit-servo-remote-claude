@@ -156,13 +156,11 @@
       await wait(300);
 
       // 이 인형이 맞는지 이름 물어보기
-      checking = true;
-      setStatus("인형 이름 확인 중…", "#1565c0");
-      const name = await askName();
-      checking = false;
+      const name = null;
       // 글자가 깨져서 왔으면(�) 이름 확인은 건너뛰기
       const broken = name !== null && name.includes("�");
-      if (name !== null && name !== "" && !broken && norm(name) !== norm(nick)) {
+      const NAME_CHECK = false;  // 한글 이름이 블루투스로 깨져서 와서, 이름 확인은 꺼 둠 (인사 동작으로 확인)
+      if (NAME_CHECK && name !== null && name !== "" && !broken && norm(name) !== norm(nick)) {
         // 인형이 다른 이름을 말했어요 → 다른 친구 인형
         if (known) { delete dollMap[norm(nick)]; saveMap(); }
         setStatus("이건 '" + name + "' 인형이에요. 다시 [연결]을 눌러 다른 걸 골라 주세요 (받은 값: " + lastRaw + ")", "#c62828");
