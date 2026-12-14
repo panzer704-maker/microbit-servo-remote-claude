@@ -4,7 +4,7 @@
 
 - ON → 서보 90도, OFF → 서보 0도
 - Web Bluetooth 사용 (안드로이드 크롬에서 작동, 아이폰은 안 됨)
-- micro:bit 코드: https://makecode.microbit.org/_05g7kR4oTE0a (켜면 이름 5글자 표시, A+B로 다시 보기)
+- micro:bit 코드: https://makecode.microbit.org/_gto8w8JfhJJc (켜면 이름 5글자 표시, A+B로 다시 보기)
   (bluetooth 확장, "No Pairing Required" 설정, UART로 `on\n` / `off\n` 받기)
 
 ## 쓰는 방법
