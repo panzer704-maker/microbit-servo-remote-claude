@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#1565c0">
+<title>서보 리모컨 (웹)</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; font-family: system-ui, "Malgun Gothic", sans-serif;
+    background: #f3f6fb; color: #1d2633;
+    display: flex; flex-direction: column; align-items: center; padding: 24px 18px;
+  }
+  h1 { font-size: 26px; margin: 4px 0 18px; }
+  .card {
+    width: 100%; max-width: 420px; background: #fff; border-radius: 18px;
+    padding: 18px; box-shadow: 0 2px 10px rgba(0,0,0,.08); margin-bottom: 18px;
+  }
+  button { font-family: inherit; cursor: pointer; }
+  #connectBtn {
+    width: 100%; padding: 16px; font-size: 19px; font-weight: 700; border: 0;
+    border-radius: 14px; background: #1565c0; color: #fff;
+  }
+  #connectBtn.disconnect { background: #607d8b; }
+  #status { margin-top: 14px; font-size: 18px; font-weight: 600; text-align: center; }
+  #device { margin-top: 4px; font-size: 14px; color: #6b7785; text-align: center; min-height: 18px; }
+  .big {
+    width: 100%; max-width: 420px; height: 130px; border: 0; border-radius: 22px;
+    font-size: 44px; font-weight: 800; color: #fff; margin-bottom: 16px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.15); transition: transform .08s, opacity .2s;
+  }
+  .big:active { transform: scale(.97); }
+  .big:disabled { opacity: .35; }
+  #onBtn { background: #2e7d32; }
+  #offBtn { background: #c62828; }
+  #sent { font-size: 18px; font-weight: 700; min-height: 26px; color: #2e7d32; }
+  #warn {
+    display: none; width: 100%; max-width: 420px; background: #fff3e0; color: #8a4b00;
+    border-radius: 14px; padding: 14px; font-size: 15px; line-height: 1.5; margin-bottom: 16px;
+  }
+</style>
+</head>
+<body>
+  <h1>🔧 서보 리모컨</h1>
+
+  <div id="warn"></div>
+
+  <div class="card">
+    <button id="connectBtn">micro:bit 찾아서 연결</button>
+    <div id="status">연결 안 됨</div>
+    <div id="device"></div>
+  </div>
+
+  <button class="big" id="onBtn" disabled>ON</button>
+  <button class="big" id="offBtn" disabled>OFF</button>
+  <div id="sent"></div>
+
+<script>
+  const UART_SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+  const UART_WRITE   = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // 폰 → micro:bit
+  const UART_NOTIFY  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // micro:bit → 폰 (indicate)
+
+  const $ = id => document.getElementById(id);
+  let device = null, writeChar = null, busy = false;
+
+  function setStatus(text, color) { $("status").textContent = text; $("status").style.color = color || "#1d2633"; }
+  function setButtons(on) { $("onBtn").disabled = !on; $("offBtn").disabled = !on; }
+
+  if (!navigator.bluetooth) {
+    $("warn").style.display = "block";
+    $("warn").innerHTML = "⚠️ 이 브라우저는 블루투스를 못 써요.<br>" +
+      "<b>안드로이드 휴대폰의 크롬</b>으로 열어 주세요.<br>(아이폰, 카카오톡 안 브라우저, 삼성 인터넷은 안 될 수 있어요)";
+    $("connectBtn").disabled = true;
+  }
+
+  $("connectBtn").addEventListener("click", async () => {
+    if (device && device.gatt.connected) { device.gatt.disconnect(); return; }
+    try {
+      setStatus("micro:bit 찾는 중…", "#1565c0");
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: "BBC micro:bit" }],
+        optionalServices: [UART_SERVICE]
+      });
+      device.addEventListener("gattserverdisconnected", onDisconnected);
+      $("device").textContent = device.name || "";
+      setStatus("연결하는 중…", "#1565c0");
+
+      const server  = await device.gatt.connect();
+      const service = await server.getPrimaryService(UART_SERVICE);
+      writeChar = await service.getCharacteristic(UART_WRITE);
+      try {
+        const notifyChar = await service.getCharacteristic(UART_NOTIFY);
+        await notifyChar.startNotifications();
+      } catch (e) { console.log("indicate 켜기 생략:", e); }
+
+      setStatus("✔ 연결됨", "#2e7d32");
+      $("connectBtn").textContent = "연결 끊기";
+      $("connectBtn").classList.add("disconnect");
+      setButtons(true);
+    } catch (e) {
+      console.log(e);
+      if (e.name === "NotFoundError") setStatus("선택을 취소했어요", "#6b7785");
+      else setStatus("연결 실패 – 다시 눌러 보세요", "#c62828");
+      if (device && device.gatt.connected) device.gatt.disconnect();
+    }
+  });
+
+  function onDisconnected() {
+    writeChar = null;
+    setButtons(false);
+    setStatus("✖ 연결 끊김", "#c62828");
+    $("connectBtn").textContent = "micro:bit 찾아서 연결";
+    $("connectBtn").classList.remove("disconnect");
+    $("sent").textContent = "";
+  }
+
+  async function send(word) {
+    if (!writeChar || busy) return;
+    busy = true;
+    $("sent").style.color = "#6b7785";
+    $("sent").textContent = "보내는 중… " + word.toUpperCase();
+    try {
+      const data = new TextEncoder().encode(word + "\n");
+      if (writeChar.properties.write && writeChar.writeValueWithResponse)
+        await writeChar.writeValueWithResponse(data);
+      else if (writeChar.writeValueWithoutResponse)
+        await writeChar.writeValueWithoutResponse(data);
+      else
+        await writeChar.writeValue(data);
+      $("sent").style.color = "#2e7d32";
+      $("sent").textContent = "보냄 ✓ " + word.toUpperCase();
+    } catch (e) {
+      console.log(e);
+      $("sent").style.color = "#c62828";
+      $("sent").textContent = "보내기 실패 – 다시 눌러 보세요";
+    }
+    busy = false;
+  }
+
+  $("onBtn").addEventListener("click", () => send("on"));
+  $("offBtn").addEventListener("click", () => send("off"));
+</script>
+</body>
+</html>
