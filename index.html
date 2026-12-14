@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#1565c0">
-<title>서보 리모컨 (웹)</title>
+<title>웰컴 인형 리모컨</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
@@ -18,20 +18,20 @@
     padding: 18px; box-shadow: 0 2px 10px rgba(0,0,0,.08); margin-bottom: 18px;
   }
   button { font-family: inherit; cursor: pointer; }
-  #connectBtn {
-    width: 100%; padding: 16px; font-size: 19px; font-weight: 700; border: 0;
-    border-radius: 14px; background: #1565c0; color: #fff;
-  }
-  #connectBtn.disconnect { background: #607d8b; }
-  .nickLabel { display: block; font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+  .nickLabel { display: block; font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+  .row { display: flex; gap: 8px; }
   #nickIn {
-    width: 100%; font-size: 22px; padding: 12px; border: 2px solid #c8d1dc; border-radius: 12px;
-    font-family: inherit; text-align: center; letter-spacing: 2px;
+    flex: 1; min-width: 0; font-size: 22px; padding: 12px; border: 2px solid #c8d1dc; border-radius: 12px;
+    font-family: inherit; text-align: center;
   }
   #nickIn:focus { outline: none; border-color: #1565c0; }
-  .nickHelp { font-size: 13px; color: #6b7785; margin: 6px 0 14px; line-height: 1.4; }
-  #status { margin-top: 14px; font-size: 18px; font-weight: 600; text-align: center; }
-  #device { margin-top: 4px; font-size: 14px; color: #6b7785; text-align: center; min-height: 18px; }
+  #connectBtn {
+    flex: none; padding: 0 18px; font-size: 18px; font-weight: 700; border: 0;
+    border-radius: 12px; background: #1565c0; color: #fff;
+  }
+  #connectBtn.disconnect { background: #607d8b; }
+  #status { margin-top: 14px; font-size: 18px; font-weight: 600; text-align: center; line-height: 1.4; }
+  .help { font-size: 13px; color: #6b7785; margin-top: 8px; line-height: 1.4; }
   .big {
     width: 100%; max-width: 420px; height: 130px; border: 0; border-radius: 22px;
     font-size: 44px; font-weight: 800; color: #fff; margin-bottom: 16px;
@@ -49,17 +49,18 @@
 </style>
 </head>
 <body>
-  <h1>🔧 서보 리모컨</h1>
+  <h1>🧸 웰컴 인형 리모컨</h1>
 
   <div id="warn"></div>
 
   <div class="card">
-    <label for="nickIn" class="nickLabel">닉네임 (내 마이크로비트 이름)</label>
-    <input id="nickIn" type="text" placeholder="예: zavet" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <div class="nickHelp">마이크로비트를 켜면 화면에 흘러가는 영어 다섯 글자를 적어요. 비워 두면 근처 마이크로비트가 모두 보여요.</div>
-    <button id="connectBtn">micro:bit 찾아서 연결</button>
+    <label for="nickIn" class="nickLabel">내 인형 닉네임</label>
+    <div class="row">
+      <input id="nickIn" type="text" placeholder="예: 키티" autocomplete="off" spellcheck="false">
+      <button id="connectBtn">연결</button>
+    </div>
+    <div class="help">인형 코드에 적은 닉네임과 똑같이 써요. 처음 한 번은 목록에서 마이크로비트를 골라야 하고, 그다음부터는 이 휴대폰이 기억해요.</div>
     <div id="status">연결 안 됨</div>
-    <div id="device"></div>
   </div>
 
   <button class="big" id="onBtn" disabled>ON</button>
@@ -72,48 +73,97 @@
   const UART_NOTIFY  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // micro:bit → 폰 (indicate)
 
   const $ = id => document.getElementById(id);
-  let device = null, writeChar = null, busy = false;
+  let device = null, writeChar = null, busy = false, rxBuf = "", nameWaiter = null, checking = false;
+
+  // 닉네임 → 마이크로비트 블루투스 이름 기억 (예: "키티" → "BBC micro:bit [zavet]")
+  let dollMap = {};
+  try { dollMap = JSON.parse(localStorage.getItem("dollMap") || "{}"); } catch (e) { dollMap = {}; }
+  function saveMap() { localStorage.setItem("dollMap", JSON.stringify(dollMap)); }
+  const norm = s => (s || "").trim().toLowerCase();
 
   function setStatus(text, color) { $("status").textContent = text; $("status").style.color = color || "#1d2633"; }
   function setButtons(on) { $("onBtn").disabled = !on; $("offBtn").disabled = !on; }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
 
   if (!navigator.bluetooth) {
     $("warn").style.display = "block";
     $("warn").innerHTML = "⚠️ 이 브라우저는 블루투스를 못 써요.<br>" +
-      "<b>안드로이드 휴대폰의 크롬</b>으로 열어 주세요.<br>(아이폰, 카카오톡 안 브라우저, 삼성 인터넷은 안 될 수 있어요)";
+      "<b>갤럭시는 크롬</b>, <b>아이폰은 Bluefy 앱</b>으로 열어 주세요.";
     $("connectBtn").disabled = true;
+  }
+
+  // 마이크로비트가 보내는 글자 받기 ("name 키티")
+  function onRx(ev) {
+    rxBuf += new TextDecoder().decode(ev.target.value);
+    let k;
+    while ((k = rxBuf.indexOf("\n")) >= 0) {
+      const line = rxBuf.slice(0, k).trim(); rxBuf = rxBuf.slice(k + 1);
+      if (line.startsWith("name") && nameWaiter) { nameWaiter(line.slice(4).trim()); nameWaiter = null; }
+    }
+  }
+
+  async function askName() {
+    const p = new Promise(res => { nameWaiter = res; setTimeout(() => { if (nameWaiter) { nameWaiter(null); nameWaiter = null; } }, 4000); });
+    await writeLine("who");
+    return p;
+  }
+
+  async function writeLine(text) {
+    const data = new TextEncoder().encode(text + "\n");
+    if (writeChar.properties.write && writeChar.writeValueWithResponse)
+      await writeChar.writeValueWithResponse(data);
+    else if (writeChar.writeValueWithoutResponse)
+      await writeChar.writeValueWithoutResponse(data);
+    else
+      await writeChar.writeValue(data);
   }
 
   $("connectBtn").addEventListener("click", async () => {
     if (device && device.gatt.connected) { device.gatt.disconnect(); return; }
+    const nick = $("nickIn").value.trim();
+    if (!nick) { setStatus("닉네임을 먼저 써 주세요", "#c62828"); $("nickIn").focus(); return; }
+    localStorage.setItem("lastNick", nick);
     try {
-      setStatus("micro:bit 찾는 중…", "#1565c0");
-      const nick = $("nickIn").value.trim().toLowerCase();
-      localStorage.setItem("servoNick", nick);
+      setStatus("'" + nick + "' 인형 찾는 중…", "#1565c0");
+      const known = dollMap[norm(nick)];
       device = await navigator.bluetooth.requestDevice({
-        // 닉네임이 있으면 그 이름의 마이크로비트만 보여 주기: "BBC micro:bit [zavet]"
-        filters: [{ namePrefix: nick ? "BBC micro:bit [" + nick : "BBC micro:bit" }],
+        filters: [known ? { name: known } : { namePrefix: "BBC micro:bit" }],
         optionalServices: [UART_SERVICE]
       });
       device.addEventListener("gattserverdisconnected", onDisconnected);
-      $("device").textContent = device.name || "";
       setStatus("연결하는 중…", "#1565c0");
 
       const server  = await device.gatt.connect();
       const service = await server.getPrimaryService(UART_SERVICE);
       writeChar = await service.getCharacteristic(UART_WRITE);
-      try {
-        const notifyChar = await service.getCharacteristic(UART_NOTIFY);
-        await notifyChar.startNotifications();
-      } catch (e) { console.log("indicate 켜기 생략:", e); }
+      const notifyChar = await service.getCharacteristic(UART_NOTIFY);
+      notifyChar.addEventListener("characteristicvaluechanged", onRx);
+      await notifyChar.startNotifications();
+      await wait(300);
 
-      setStatus("✔ 연결됨", "#2e7d32");
-      $("connectBtn").textContent = "연결 끊기";
+      // 이 인형이 맞는지 이름 물어보기
+      checking = true;
+      setStatus("인형 이름 확인 중…", "#1565c0");
+      const name = await askName();
+      checking = false;
+      if (name === null) {
+        setStatus("인형이 대답을 안 해요 😥 웰컴 인형 코드가 들어 있는지 확인해 주세요", "#c62828");
+        device.gatt.disconnect(); return;
+      }
+      if (norm(name) !== norm(nick)) {
+        if (known) { delete dollMap[norm(nick)]; saveMap(); }
+        setStatus("이건 '" + name + "' 인형이에요. 다시 [연결]을 눌러 다른 걸 골라 주세요", "#c62828");
+        device.gatt.disconnect(); return;
+      }
+      dollMap[norm(nick)] = device.name; saveMap();
+      setStatus("✔ '" + name + "' 인형 연결됨!", "#2e7d32");
+      $("connectBtn").textContent = "끊기";
       $("connectBtn").classList.add("disconnect");
       setButtons(true);
     } catch (e) {
       console.log(e);
-      if (e.name === "NotFoundError") setStatus("못 찾았거나 취소했어요 – 닉네임을 확인해 보세요", "#6b7785");
+      checking = false;
+      if (e.name === "NotFoundError") setStatus("못 찾았거나 취소했어요. 인형이 켜져 있는지 확인해 주세요", "#6b7785");
       else setStatus("연결 실패 – 다시 눌러 보세요", "#c62828");
       if (device && device.gatt.connected) device.gatt.disconnect();
     }
@@ -122,8 +172,9 @@
   function onDisconnected() {
     writeChar = null;
     setButtons(false);
-    setStatus("✖ 연결 끊김", "#c62828");
-    $("connectBtn").textContent = "micro:bit 찾아서 연결";
+    if (!$("status").textContent.startsWith("이건") && !$("status").textContent.startsWith("인형이 대답"))
+      setStatus("✖ 연결 끊김", "#c62828");
+    $("connectBtn").textContent = "연결";
     $("connectBtn").classList.remove("disconnect");
     $("sent").textContent = "";
   }
@@ -134,13 +185,7 @@
     $("sent").style.color = "#6b7785";
     $("sent").textContent = "보내는 중… " + word.toUpperCase();
     try {
-      const data = new TextEncoder().encode(word + "\n");
-      if (writeChar.properties.write && writeChar.writeValueWithResponse)
-        await writeChar.writeValueWithResponse(data);
-      else if (writeChar.writeValueWithoutResponse)
-        await writeChar.writeValueWithoutResponse(data);
-      else
-        await writeChar.writeValue(data);
+      await writeLine(word);
       $("sent").style.color = "#2e7d32";
       $("sent").textContent = "보냄 ✓ " + word.toUpperCase();
     } catch (e) {
@@ -151,8 +196,8 @@
     busy = false;
   }
 
-  $("nickIn").value = localStorage.getItem("servoNick") || "";
-
+  $("nickIn").value = localStorage.getItem("lastNick") || "";
+  $("nickIn").addEventListener("keydown", e => { if (e.key === "Enter") $("connectBtn").click(); });
   $("onBtn").addEventListener("click", () => send("on"));
   $("offBtn").addEventListener("click", () => send("off"));
 </script>
