@@ -73,7 +73,7 @@
   const UART_NOTIFY  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // micro:bit → 폰 (indicate)
 
   const $ = id => document.getElementById(id);
-  let device = null, writeChar = null, busy = false, rxBuf = "", nameWaiter = null, checking = false;
+  let device = null, writeChar = null, busy = false, rxBuf = "", nameWaiter = null, checking = false, lastRaw = "";
 
   // 닉네임 → 마이크로비트 블루투스 이름 기억 (예: "키티" → "BBC micro:bit [zavet]")
   let dollMap = {};
@@ -101,10 +101,16 @@
       let got = null;
       if (line.startsWith("id")) {
         // "id 53412,54000," → 글자 번호를 글자로 바꾸기 (한글이 깨지지 않게)
-        got = line.slice(2).split(",").map(s => s.trim()).filter(s => s !== "")
-                  .map(n => String.fromCharCode(Number(n))).join("");
+        const nums = line.slice(2).split(",").map(s => s.trim()).filter(s => s !== "").map(Number);
+        // 마이크로비트는 한글을 UTF-8 바이트(0~255)로 줄 수도 있어요 → 바이트로 다시 글자 만들기
+        if (nums.length && nums.every(n => n >= 0 && n < 256))
+          got = new TextDecoder().decode(Uint8Array.from(nums));
+        else
+          got = nums.map(n => String.fromCharCode(n)).join("");
+        lastRaw = line;
       } else if (line.startsWith("name")) {
         got = line.slice(4).trim();
+        lastRaw = line;
       }
       if (got !== null && nameWaiter) { nameWaiter(got); nameWaiter = null; }
     }
@@ -154,10 +160,12 @@
       setStatus("인형 이름 확인 중…", "#1565c0");
       const name = await askName();
       checking = false;
-      if (name !== null && name !== "" && norm(name) !== norm(nick)) {
+      // 글자가 깨져서 왔으면(�) 이름 확인은 건너뛰기
+      const broken = name !== null && name.includes("�");
+      if (name !== null && name !== "" && !broken && norm(name) !== norm(nick)) {
         // 인형이 다른 이름을 말했어요 → 다른 친구 인형
         if (known) { delete dollMap[norm(nick)]; saveMap(); }
-        setStatus("이건 '" + name + "' 인형이에요. 다시 [연결]을 눌러 다른 걸 골라 주세요", "#c62828");
+        setStatus("이건 '" + name + "' 인형이에요. 다시 [연결]을 눌러 다른 걸 골라 주세요 (받은 값: " + lastRaw + ")", "#c62828");
         device.gatt.disconnect(); return;
       }
       // 이름이 맞거나, 대답이 없으면(이름 확인 못 함) 일단 연결
