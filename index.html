@@ -154,20 +154,20 @@
       setStatus("인형 이름 확인 중…", "#1565c0");
       const name = await askName();
       checking = false;
-      if (name === null) {
-        setStatus("인형이 대답을 안 해요 😥 웰컴 인형 코드가 들어 있는지 확인해 주세요", "#c62828");
-        device.gatt.disconnect(); return;
-      }
-      if (norm(name) !== norm(nick)) {
+      if (name !== null && name !== "" && norm(name) !== norm(nick)) {
+        // 인형이 다른 이름을 말했어요 → 다른 친구 인형
         if (known) { delete dollMap[norm(nick)]; saveMap(); }
         setStatus("이건 '" + name + "' 인형이에요. 다시 [연결]을 눌러 다른 걸 골라 주세요", "#c62828");
         device.gatt.disconnect(); return;
       }
+      // 이름이 맞거나, 대답이 없으면(이름 확인 못 함) 일단 연결
       dollMap[norm(nick)] = device.name; saveMap();
-      setStatus("✔ '" + name + "' 인형 연결됨!", "#2e7d32");
+      setStatus("✔ '" + nick + "' 인형 연결됨! 인형이 인사해요 👋", "#2e7d32");
       $("connectBtn").textContent = "끊기";
       $("connectBtn").classList.add("disconnect");
       setButtons(true);
+      // 내 인형이 맞는지 눈으로 볼 수 있게 한 번 인사 (ON → OFF)
+      try { await writeLine("on"); await wait(900); await writeLine("off"); } catch (e) { console.log(e); }
     } catch (e) {
       console.log(e);
       checking = false;
@@ -180,7 +180,7 @@
   function onDisconnected() {
     writeChar = null;
     setButtons(false);
-    if (!$("status").textContent.startsWith("이건") && !$("status").textContent.startsWith("인형이 대답"))
+    if (!$("status").textContent.startsWith("이건"))
       setStatus("✖ 연결 끊김", "#c62828");
     $("connectBtn").textContent = "연결";
     $("connectBtn").classList.remove("disconnect");
