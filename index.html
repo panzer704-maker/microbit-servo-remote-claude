@@ -98,7 +98,15 @@
     let k;
     while ((k = rxBuf.indexOf("\n")) >= 0) {
       const line = rxBuf.slice(0, k).trim(); rxBuf = rxBuf.slice(k + 1);
-      if (line.startsWith("name") && nameWaiter) { nameWaiter(line.slice(4).trim()); nameWaiter = null; }
+      let got = null;
+      if (line.startsWith("id")) {
+        // "id 53412,54000," → 글자 번호를 글자로 바꾸기 (한글이 깨지지 않게)
+        got = line.slice(2).split(",").map(s => s.trim()).filter(s => s !== "")
+                  .map(n => String.fromCharCode(Number(n))).join("");
+      } else if (line.startsWith("name")) {
+        got = line.slice(4).trim();
+      }
+      if (got !== null && nameWaiter) { nameWaiter(got); nameWaiter = null; }
     }
   }
 

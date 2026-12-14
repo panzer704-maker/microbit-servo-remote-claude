@@ -4,7 +4,7 @@
 
 - ON → 서보 90도, OFF → 서보 0도
 - 갤럭시: 크롬 / 아이폰: Bluefy 앱 (Web Bluetooth)
-- 인형 코드(MakeCode): https://makecode.microbit.org/_RdYeu77xwULe
+- 인형 코드(MakeCode): https://makecode.microbit.org/_M766t2hrs3pi
   - 시작하면 블록의 `nickname` 에 내 인형 이름을 적어서 다운로드
 
 ## 쓰는 방법
@@ -17,4 +17,4 @@
 
 ## 통신 규칙 (UART)
 - 폰 → micro:bit: `who\n` (이름 묻기), `on\n`, `off\n`
-- micro:bit → 폰: `name 키티\n`
+- micro:bit → 폰: `id 53412,54000,\n` (글자 번호, 한글 깨짐 방지)
